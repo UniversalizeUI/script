@@ -1,0 +1,961 @@
+-- VoidPowerServer
+-- Universal R6 + R15 version
+-- Put this Script in ServerScriptService
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local Debris = game:GetService("Debris")
+
+local DAMAGE_PLAYERS = true
+
+local remote = ReplicatedStorage:FindFirstChild("VoidPowerEvent")
+if not remote then
+	remote = Instance.new("RemoteEvent")
+	remote.Name = "VoidPowerEvent"
+	remote.Parent = ReplicatedStorage
+end
+
+local BODY_PARTS = {
+	-- R15
+	"Head", "UpperTorso", "LowerTorso",
+	"LeftUpperArm", "LeftLowerArm", "LeftHand",
+	"RightUpperArm", "RightLowerArm", "RightHand",
+	"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+	"RightUpperLeg", "RightLowerLeg", "RightFoot",
+	-- R6
+	"Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg",
+}
+
+local VOID_COLORS = {
+	Head = Color3.fromRGB(12, 12, 18),
+	UpperTorso = Color3.fromRGB(42, 0, 72),
+	Torso = Color3.fromRGB(42, 0, 72),
+	LowerTorso = Color3.fromRGB(28, 0, 50),
+	LeftHand = Color3.fromRGB(35, 0, 60),
+	RightHand = Color3.fromRGB(35, 0, 60),
+	LeftFoot = Color3.fromRGB(35, 0, 60),
+	RightFoot = Color3.fromRGB(35, 0, 60),
+}
+
+-- Converts R6 and R15 joint names into one universal name
+local JOINT_MAP = {
+	Neck = "Neck",
+	Waist = "Waist",
+	RootJoint = "Waist",
+	RightShoulder = "RightShoulder",
+	["Right Shoulder"] = "RightShoulder",
+	LeftShoulder = "LeftShoulder",
+	["Left Shoulder"] = "LeftShoulder",
+	RightElbow = "RightElbow",
+	LeftElbow = "LeftElbow",
+	RightHip = "RightHip",
+	["Right Hip"] = "RightHip",
+	LeftHip = "LeftHip",
+	["Left Hip"] = "LeftHip",
+	RightKnee = "RightKnee",
+	LeftKnee = "LeftKnee",
+}
+
+local POSES = {
+	Transform = {
+		RightShoulder = CFrame.Angles(0, 0, math.rad(145)),
+		LeftShoulder = CFrame.Angles(0, 0, math.rad(-145)),
+		RightElbow = CFrame.Angles(math.rad(15), 0, 0),
+		LeftElbow = CFrame.Angles(math.rad(15), 0, 0),
+		Neck = CFrame.Angles(math.rad(15), 0, 0),
+		Waist = CFrame.Angles(math.rad(8), 0, 0),
+	},
+	Blast = {
+		RightShoulder = CFrame.Angles(math.rad(95), 0, 0),
+		LeftShoulder = CFrame.Angles(math.rad(-35), 0, math.rad(-20)),
+		RightElbow = CFrame.Angles(math.rad(10), 0, 0),
+		Waist = CFrame.Angles(0, math.rad(-20), 0),
+	},
+	Dash = {
+		RightShoulder = CFrame.Angles(math.rad(-55), 0, math.rad(15)),
+		LeftShoulder = CFrame.Angles(math.rad(-55), 0, math.rad(-15)),
+		Waist = CFrame.Angles(math.rad(-25), 0, 0),
+		Neck = CFrame.Angles(math.rad(20), 0, 0),
+	},
+	NovaCharge = {
+		RightShoulder = CFrame.Angles(0, 0, math.rad(160)),
+		LeftShoulder = CFrame.Angles(0, 0, math.rad(-160)),
+		Neck = CFrame.Angles(math.rad(20), 0, 0),
+		Waist = CFrame.Angles(math.rad(10), 0, 0),
+	},
+	NovaSlam = {
+		RightShoulder = CFrame.Angles(math.rad(70), 0, math.rad(15)),
+		LeftShoulder = CFrame.Angles(math.rad(70), 0, math.rad(-15)),
+		Waist = CFrame.Angles(math.rad(-30), 0, 0),
+		RightHip = CFrame.Angles(math.rad(25), 0, 0),
+		LeftHip = CFrame.Angles(math.rad(25), 0, 0),
+		RightKnee = CFrame.Angles(math.rad(-35), 0, 0),
+		LeftKnee = CFrame.Angles(math.rad(-35), 0, 0),
+	},
+	BlackHole = {
+		RightShoulder = CFrame.Angles(math.rad(90), 0, math.rad(-15)),
+		LeftShoulder = CFrame.Angles(math.rad(90), 0, math.rad(15)),
+		RightElbow = CFrame.Angles(math.rad(25), 0, 0),
+		LeftElbow = CFrame.Angles(math.rad(25), 0, 0),
+		Waist = CFrame.Angles(math.rad(-12), 0, 0),
+	},
+	Fly = {
+		RightShoulder = CFrame.Angles(math.rad(-50), 0, math.rad(25)),
+		LeftShoulder = CFrame.Angles(math.rad(-50), 0, math.rad(-25)),
+		Waist = CFrame.Angles(math.rad(-35), 0, 0),
+		Neck = CFrame.Angles(math.rad(30), 0, 0),
+		RightHip = CFrame.Angles(math.rad(15), 0, 0),
+		LeftHip = CFrame.Angles(math.rad(15), 0, 0),
+		RightKnee = CFrame.Angles(math.rad(-10), 0, 0),
+		LeftKnee = CFrame.Angles(math.rad(-10), 0, 0),
+	},
+}
+
+local states = {}
+
+local function getState(player)
+	local state = states[player]
+	if not state then
+		state = {
+			transformed = false,
+			flying = false,
+			cooldowns = {},
+			joints = {},
+			originalC0 = {},
+			originalBody = {},
+			hiddenParts = {},
+			movedClothing = {},
+			cleanupInstances = {},
+			poseToken = 0,
+			character = nil,
+		}
+		states[player] = state
+	end
+	return state
+end
+
+local function makeEmitter(parent, color, rate, lifetime, speed, size)
+	local emitter = Instance.new("ParticleEmitter")
+	emitter.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	emitter.Color = ColorSequence.new(color, Color3.fromRGB(12, 0, 28))
+	emitter.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, size),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	emitter.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	emitter.Lifetime = lifetime
+	emitter.Rate = rate
+	emitter.Speed = speed
+	emitter.SpreadAngle = Vector2.new(180, 180)
+	emitter.LightEmission = 1
+	emitter.LightInfluence = 0
+	emitter.Drag = 1
+	emitter.Acceleration = Vector3.new(0, 3, 0)
+	emitter.Enabled = rate > 0
+	emitter.Parent = parent
+	return emitter
+end
+
+local function createPart(name, size, cframe, color, options)
+	options = options or {}
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.CFrame = cframe
+	p.Color = color
+	p.Material = options.material or Enum.Material.SmoothPlastic
+	p.Shape = options.shape or Enum.PartType.Block
+	p.Transparency = options.transparency or 0
+	p.Anchored = options.anchored ~= false
+	p.CanCollide = options.canCollide == true
+	p.Massless = true
+	p.CastShadow = false
+	p.Parent = options.parent or workspace
+	return p
+end
+
+local function burst(position, color, count)
+	local holder = createPart("VoidBurst", Vector3.one, CFrame.new(position), color, {transparency = 1})
+	local emitter = makeEmitter(holder, color, 0, NumberRange.new(0.4, 0.9), NumberRange.new(8, 18), 1.1)
+	emitter.Acceleration = Vector3.new(0, -6, 0)
+	emitter:Emit(count or 50)
+	Debris:AddItem(holder, 2)
+end
+
+local function shockwave(position, color, maxSize, duration)
+	local sphere = createPart("VoidShockwave", Vector3.new(2, 2, 2), CFrame.new(position), color, {
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+		transparency = 0.35,
+	})
+	TweenService:Create(sphere, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = Vector3.new(maxSize, maxSize, maxSize),
+		Transparency = 1,
+	}):Play()
+	Debris:AddItem(sphere, duration + 0.1)
+end
+
+local function damageArea(center, radius, amount, ownerCharacter, knockback)
+	for _, descendant in ipairs(workspace:GetDescendants()) do
+		if descendant:IsA("Humanoid") and descendant.Health > 0 then
+			local character = descendant.Parent
+			local root = character and character:FindFirstChild("HumanoidRootPart")
+			if root and character ~= ownerCharacter then
+				if DAMAGE_PLAYERS or not Players:GetPlayerFromCharacter(character) then
+					local offset = root.Position - center
+					if offset.Magnitude <= radius then
+						descendant:TakeDamage(amount)
+						if knockback and knockback > 0 then
+							local direction = offset.Magnitude > 0.1 and offset.Unit or Vector3.new(0, 1, 0)
+							root.AssemblyLinearVelocity = direction * knockback + Vector3.new(0, knockback * 0.55, 0)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function returnPose(state)
+	state.poseToken = state.poseToken + 1
+	for jointName, joint in pairs(state.joints) do
+		local original = state.originalC0[jointName]
+		if joint and original and joint.Parent then
+			TweenService:Create(joint, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				C0 = original,
+			}):Play()
+		end
+	end
+end
+
+local function tweenPose(state, pose, holdTime)
+	state.poseToken = state.poseToken + 1
+	local token = state.poseToken
+
+	for jointName, offset in pairs(pose) do
+		local joint = state.joints[jointName]
+		local original = state.originalC0[jointName]
+		if joint and original and joint.Parent then
+			-- This rotation method works with both R6 and R15 joint orientations
+			local target = CFrame.new(original.Position) * offset * (original - original.Position)
+			TweenService:Create(joint, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				C0 = target,
+			}):Play()
+		end
+	end
+
+	if holdTime then
+		task.delay(holdTime, function()
+			if state.poseToken ~= token then
+				return
+			end
+			if state.flying then
+				tweenPose(state, POSES.Fly, nil)
+			else
+				returnPose(state)
+			end
+		end)
+	end
+end
+
+local function storeJoints(state, character)
+	state.joints = {}
+	state.originalC0 = {}
+
+	for _, object in ipairs(character:GetDescendants()) do
+		if object:IsA("Motor6D") then
+			local universalName = JOINT_MAP[object.Name]
+			if universalName and not state.joints[universalName] then
+				state.joints[universalName] = object
+				state.originalC0[universalName] = object.C0
+			end
+		end
+	end
+end
+
+local function createGhost(character)
+	for _, name in ipairs(BODY_PARTS) do
+		local bodyPart = character:FindFirstChild(name)
+		if bodyPart and bodyPart:IsA("BasePart") then
+			local ghost = createPart("VoidAfterimage", bodyPart.Size, bodyPart.CFrame, Color3.fromRGB(150, 70, 255), {
+				material = Enum.Material.Neon,
+				shape = bodyPart.Shape,
+				transparency = 0.45,
+			})
+			TweenService:Create(ghost, TweenInfo.new(0.6), {Transparency = 1}):Play()
+			Debris:AddItem(ghost, 0.65)
+		end
+	end
+end
+
+local function applyVoidForm(player, state)
+	local character = state.character
+	if not character or state.transformed then
+		return false
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local head = character:FindFirstChild("Head")
+	local torso = character:FindFirstChild("UpperTorso") or character:FindFirstChild("Torso")
+	local lowerTorso = character:FindFirstChild("LowerTorso") or torso
+
+	if not humanoid or not root or not head or not torso or not lowerTorso then
+		return false
+	end
+
+	state.transformed = true
+	state.originalBody = {}
+	state.hiddenParts = {}
+	state.movedClothing = {}
+	state.cleanupInstances = {}
+
+	local folder = Instance.new("Folder")
+	folder.Name = "VoidForm"
+	folder.Parent = character
+
+	for _, object in ipairs(character:GetChildren()) do
+		if object:IsA("Shirt") or object:IsA("Pants") or object:IsA("ShirtGraphic") then
+			table.insert(state.movedClothing, object)
+			object.Parent = folder
+		elseif object:IsA("Accessory") then
+			for _, descendant in ipairs(object:GetDescendants()) do
+				if descendant:IsA("BasePart") then
+					state.hiddenParts[descendant] = descendant.Transparency
+					descendant.Transparency = 1
+				end
+			end
+		end
+	end
+
+	local face = head:FindFirstChild("face")
+	if face and face:IsA("Decal") then
+		state.originalFaceTransparency = face.Transparency
+		face.Transparency = 1
+	end
+
+	for _, name in ipairs(BODY_PARTS) do
+		local bodyPart = character:FindFirstChild(name)
+		if bodyPart and bodyPart:IsA("BasePart") then
+			state.originalBody[bodyPart] = {
+				Color = bodyPart.Color,
+				Material = bodyPart.Material,
+			}
+			bodyPart.Color = VOID_COLORS[name] or Color3.fromRGB(15, 15, 22)
+			bodyPart.Material = (name == "UpperTorso" or name == "Torso")
+				and Enum.Material.Neon
+				or Enum.Material.SmoothPlastic
+		end
+	end
+
+	humanoid.WalkSpeed = 26
+	humanoid.JumpHeight = 12
+	humanoid.JumpPower = 65
+	humanoid.MaxHealth = 150
+	humanoid.Health = math.min(humanoid.MaxHealth, humanoid.Health + 50)
+
+	local highlight = Instance.new("Highlight")
+	highlight.Name = "VoidHighlight"
+	highlight.Adornee = character
+	highlight.FillColor = Color3.fromRGB(110, 30, 220)
+	highlight.OutlineColor = Color3.fromRGB(220, 120, 255)
+	highlight.FillTransparency = 0.65
+	highlight.OutlineTransparency = 0.1
+	highlight.DepthMode = Enum.HighlightDepthMode.Occluded
+	highlight.Parent = folder
+
+	local auraAttachment = Instance.new("Attachment")
+	auraAttachment.Name = "VoidAuraAttachment"
+	auraAttachment.Parent = torso
+	table.insert(state.cleanupInstances, auraAttachment)
+	makeEmitter(auraAttachment, Color3.fromRGB(150, 60, 255), 70, NumberRange.new(0.7, 1.3), NumberRange.new(1, 3), 1.2)
+
+	local light = Instance.new("PointLight")
+	light.Name = "VoidLight"
+	light.Color = Color3.fromRGB(160, 70, 255)
+	light.Brightness = 2
+	light.Range = 18
+	light.Parent = torso
+	table.insert(state.cleanupInstances, light)
+
+	local trailTop = Instance.new("Attachment")
+	trailTop.Name = "VoidTrailTop"
+	trailTop.Position = Vector3.new(0, 1, 0.6)
+	trailTop.Parent = torso
+	table.insert(state.cleanupInstances, trailTop)
+
+	local trailBottom = Instance.new("Attachment")
+	trailBottom.Name = "VoidTrailBottom"
+	trailBottom.Position = Vector3.new(0, -0.5, 0.6)
+	trailBottom.Parent = lowerTorso
+	table.insert(state.cleanupInstances, trailBottom)
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = trailTop
+	trail.Attachment1 = trailBottom
+	trail.Color = ColorSequence.new(Color3.fromRGB(170, 70, 255), Color3.fromRGB(20, 0, 40))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.25),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Lifetime = 0.45
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.Parent = folder
+
+	local function addFormPart(name, basePart, size, cframe, color, material, shape, transparency)
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.CFrame = cframe
+		p.Color = color
+		p.Material = material or Enum.Material.Neon
+		p.Shape = shape or Enum.PartType.Block
+		p.Transparency = transparency or 0
+		p.Anchored = false
+		p.CanCollide = false
+		p.Massless = true
+		p.CastShadow = false
+		p.Parent = folder
+
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = basePart
+		weld.Part1 = p
+		weld.Parent = p
+		return p
+	end
+
+	for _, x in ipairs({-0.28, 0.28}) do
+		addFormPart(
+			"VoidEye",
+			head,
+			Vector3.new(0.18, 0.18, 0.18),
+			head.CFrame * CFrame.new(x, 0.12, -0.62),
+			Color3.fromRGB(210, 130, 255),
+			Enum.Material.Neon,
+			Enum.PartType.Ball,
+			0
+		)
+	end
+
+	for _, side in ipairs({-1, 1}) do
+		for i = 1, 3 do
+			local wingCFrame = torso.CFrame
+				* CFrame.new(side * (1.7 + i * 0.65), 1.25 - i * 0.65, 0.9)
+				* CFrame.Angles(0, side * math.rad(-20), side * math.rad(38 - i * 14))
+
+			addFormPart(
+				"VoidWing",
+				torso,
+				Vector3.new(3.6 - i * 0.5, 0.75, 0.18),
+				wingCFrame,
+				Color3.fromRGB(45, 0, 80),
+				Enum.Material.Neon,
+				Enum.PartType.Block,
+				0.15
+			)
+		end
+	end
+
+	-- RightHand / LeftHand on R15, Right Arm / Left Arm on R6
+	local handInfo = {
+		{"RightHand", "Right Arm", 0.85},
+		{"LeftHand", "Left Arm", 0.65},
+	}
+
+	for _, info in ipairs(handInfo) do
+		local hand = character:FindFirstChild(info[1]) or character:FindFirstChild(info[2])
+		if hand then
+			local offsetY = hand.Name == info[1] and -1 or -1.35
+			local orb = addFormPart(
+				"VoidHandOrb",
+				hand,
+				Vector3.new(info[3], info[3], info[3]),
+				hand.CFrame * CFrame.new(0, offsetY, 0),
+				Color3.fromRGB(25, 0, 45),
+				Enum.Material.Neon,
+				Enum.PartType.Ball,
+				0
+			)
+
+			makeEmitter(orb, Color3.fromRGB(170, 80, 255), 24, NumberRange.new(0.3, 0.7), NumberRange.new(0.5, 1.5), 0.65)
+
+			if info[3] > 0.8 then
+				local orbLight = Instance.new("PointLight")
+				orbLight.Color = Color3.fromRGB(170, 80, 255)
+				orbLight.Brightness = 1.5
+				orbLight.Range = 10
+				orbLight.Parent = orb
+			end
+		end
+	end
+
+	burst(root.Position + Vector3.new(0, 1, 0), Color3.fromRGB(170, 80, 255), 90)
+	shockwave(Vector3.new(root.Position.X, root.Position.Y - 2.6, root.Position.Z), Color3.fromRGB(140, 60, 255), 18, 0.7)
+	tweenPose(state, POSES.Transform, 0.9)
+	return true
+end
+
+local function removeVoidForm(player, state, quiet)
+	local character = state.character
+	local wasTransformed = state.transformed
+	state.transformed = false
+	state.flying = false
+
+	if character then
+		local folder = character:FindFirstChild("VoidForm")
+
+		for _, object in ipairs(state.movedClothing) do
+			if folder and object.Parent == folder then
+				object.Parent = character
+			end
+		end
+
+		for bodyPart, transparency in pairs(state.hiddenParts) do
+			if bodyPart.Parent then
+				bodyPart.Transparency = transparency
+			end
+		end
+
+		local head = character:FindFirstChild("Head")
+		local face = head and head:FindFirstChild("face")
+		if face and face:IsA("Decal") then
+			face.Transparency = state.originalFaceTransparency or 0
+		end
+
+		for bodyPart, original in pairs(state.originalBody) do
+			if bodyPart.Parent then
+				bodyPart.Color = original.Color
+				bodyPart.Material = original.Material
+			end
+		end
+
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.WalkSpeed = 16
+			humanoid.JumpHeight = 7.2
+			humanoid.JumpPower = 50
+			humanoid.MaxHealth = 100
+			humanoid.Health = math.min(humanoid.Health, 100)
+		end
+
+		if folder then
+			folder:Destroy()
+		end
+
+		if wasTransformed and not quiet then
+			local root = character:FindFirstChild("HumanoidRootPart")
+			if root then
+				burst(root.Position + Vector3.new(0, 1, 0), Color3.fromRGB(120, 60, 200), 45)
+			end
+			returnPose(state)
+		end
+	end
+
+	for _, object in ipairs(state.cleanupInstances) do
+		if object.Parent then
+			object:Destroy()
+		end
+	end
+
+	state.movedClothing = {}
+	state.hiddenParts = {}
+	state.originalBody = {}
+	state.cleanupInstances = {}
+end
+
+local function voidBlast(player, state, target)
+	local character = state.character
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	local hand = character:FindFirstChild("RightHand") or character:FindFirstChild("Right Arm")
+	local origin = hand and hand.Position or root.Position + Vector3.new(0, 1, 0)
+	local direction = target - origin
+
+	if direction.Magnitude < 2 then
+		direction = root.CFrame.LookVector * 50
+	end
+	if direction.Magnitude > 250 then
+		direction = direction.Unit * 250
+	end
+	direction = direction.Unit
+
+	tweenPose(state, POSES.Blast, 0.4)
+
+	local projectile = createPart(
+		"VoidBlast",
+		Vector3.new(1.3, 1.3, 1.3),
+		CFrame.lookAt(origin + direction * 2, origin + direction * 3),
+		Color3.fromRGB(165, 70, 255),
+		{material = Enum.Material.Neon, shape = Enum.PartType.Ball}
+	)
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(170, 80, 255)
+	light.Brightness = 2
+	light.Range = 14
+	light.Parent = projectile
+
+	makeEmitter(projectile, Color3.fromRGB(170, 80, 255), 65, NumberRange.new(0.3, 0.7), NumberRange.new(1, 3), 0.9)
+
+	local trailTop = Instance.new("Attachment")
+	trailTop.Parent = projectile
+
+	local trailBottom = Instance.new("Attachment")
+	trailBottom.Position = Vector3.new(0, 0, 1.6)
+	trailBottom.Parent = projectile
+
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = trailTop
+	trail.Attachment1 = trailBottom
+	trail.Color = ColorSequence.new(Color3.fromRGB(190, 100, 255), Color3.fromRGB(20, 0, 40))
+	trail.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	trail.Lifetime = 0.35
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.Parent = projectile
+
+	task.spawn(function()
+		local elapsed = 0
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+		raycastParams.FilterDescendantsInstances = {character, projectile}
+
+		while elapsed < 3 and projectile.Parent do
+			local dt = RunService.Heartbeat:Wait()
+			elapsed = elapsed + dt
+			local step = direction * 95 * dt
+			local hit = workspace:Raycast(projectile.Position, step, raycastParams)
+
+			if hit then
+				burst(hit.Position, Color3.fromRGB(170, 80, 255), 70)
+				shockwave(hit.Position, Color3.fromRGB(140, 60, 255), 13, 0.45)
+				damageArea(hit.Position, 7, 25, character, 38)
+				break
+			end
+
+			projectile.CFrame = projectile.CFrame + step
+		end
+
+		if projectile.Parent then
+			projectile:Destroy()
+		end
+	end)
+end
+
+local function voidDash(player, state)
+	local character = state.character
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	local look = root.CFrame.LookVector
+	local direction = Vector3.new(look.X, 0, look.Z)
+	if direction.Magnitude < 0.01 then
+		direction = Vector3.new(0, 0, -1)
+	else
+		direction = direction.Unit
+	end
+
+	local raycastParams = RaycastParams.new()
+	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+	raycastParams.FilterDescendantsInstances = {character}
+
+	local distance = 18
+	local hit = workspace:Raycast(root.Position, direction * distance, raycastParams)
+	if hit then
+		distance = math.max(0, hit.Distance - 2)
+	end
+
+	tweenPose(state, POSES.Dash, 0.45)
+	createGhost(character)
+	burst(root.Position, Color3.fromRGB(150, 70, 255), 45)
+
+	root.CFrame = CFrame.new(root.Position + direction * distance) * root.CFrame.Rotation
+	root.AssemblyLinearVelocity = direction * 28
+
+	burst(root.Position, Color3.fromRGB(150, 70, 255), 45)
+end
+
+local function voidNova(player, state)
+	local character = state.character
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	task.spawn(function()
+		tweenPose(state, POSES.NovaCharge, 0.4)
+		task.wait(0.4)
+
+		if not state.transformed or not character.Parent then
+			return
+		end
+
+		local currentRoot = character:FindFirstChild("HumanoidRootPart")
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not currentRoot or not humanoid or humanoid.Health <= 0 then
+			return
+		end
+
+		tweenPose(state, POSES.NovaSlam, 0.5)
+		burst(currentRoot.Position, Color3.fromRGB(180, 90, 255), 110)
+		shockwave(currentRoot.Position, Color3.fromRGB(150, 60, 255), 36, 0.7)
+		damageArea(currentRoot.Position, 18, 30, character, 55)
+	end)
+end
+
+local function voidBlackHole(player, state)
+	local character = state.character
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root then
+		return
+	end
+
+	local look = root.CFrame.LookVector
+	local direction = Vector3.new(look.X, 0, look.Z)
+	if direction.Magnitude < 0.01 then
+		direction = Vector3.new(0, 0, -1)
+	else
+		direction = direction.Unit
+	end
+
+	local center = root.Position + direction * 14 + Vector3.new(0, 2, 0)
+	tweenPose(state, POSES.BlackHole, 1.2)
+
+	local outer = createPart("VoidBlackHoleOuter", Vector3.new(4.2, 4.2, 4.2), CFrame.new(center), Color3.fromRGB(130, 40, 255), {
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+		transparency = 0.45,
+	})
+
+	local core = createPart("VoidBlackHoleCore", Vector3.new(2.4, 2.4, 2.4), CFrame.new(center), Color3.fromRGB(0, 0, 5), {
+		material = Enum.Material.Neon,
+		shape = Enum.PartType.Ball,
+		transparency = 0.1,
+	})
+
+	makeEmitter(outer, Color3.fromRGB(170, 80, 255), 90, NumberRange.new(0.4, 0.9), NumberRange.new(2, 6), 0.9)
+
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(160, 70, 255)
+	light.Brightness = 3
+	light.Range = 24
+	light.Parent = core
+
+	burst(center, Color3.fromRGB(170, 80, 255), 70)
+	shockwave(center, Color3.fromRGB(140, 60, 255), 22, 0.6)
+
+	task.spawn(function()
+		for tick = 1, 50 do
+			task.wait(0.1)
+
+			if not outer.Parent then
+				break
+			end
+
+			for _, descendant in ipairs(workspace:GetDescendants()) do
+				if descendant:IsA("Humanoid") and descendant.Health > 0 then
+					local otherCharacter = descendant.Parent
+					local otherRoot = otherCharacter and otherCharacter:FindFirstChild("HumanoidRootPart")
+
+					if otherRoot and otherCharacter ~= character then
+						if DAMAGE_PLAYERS or not Players:GetPlayerFromCharacter(otherCharacter) then
+							local offset = center - otherRoot.Position
+							local distance = offset.Magnitude
+							if distance <= 28 and distance > 3 then
+								otherRoot.AssemblyLinearVelocity = offset.Unit * 42 + Vector3.new(0, 7, 0)
+							end
+						end
+					end
+				end
+			end
+
+			if tick % 5 == 0 then
+				damageArea(center, 16, 4, character, 0)
+			end
+		end
+
+		burst(center, Color3.fromRGB(180, 90, 255), 80)
+		shockwave(center, Color3.fromRGB(150, 60, 255), 28, 0.6)
+
+		if outer.Parent then
+			outer:Destroy()
+		end
+		if core.Parent then
+			core:Destroy()
+		end
+	end)
+end
+
+local COOLDOWNS = {
+	Transform = 1,
+	Blast = 0.8,
+	Dash = 2,
+	Nova = 6,
+	BlackHole = 10,
+	Fly = 0.5,
+}
+
+local function canUse(state, action)
+	local cooldown = COOLDOWNS[action]
+	if not cooldown then
+		return false
+	end
+
+	local now = os.clock()
+	local readyAt = state.cooldowns[action] or 0
+	if now < readyAt then
+		return false
+	end
+
+	state.cooldowns[action] = now + cooldown
+	return true
+end
+
+remote.OnServerEvent:Connect(function(player, action, target)
+	if typeof(action) ~= "string" or not COOLDOWNS[action] then
+		return
+	end
+
+	local character = player.Character
+	if not character then
+		return
+	end
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root or humanoid.Health <= 0 then
+		return
+	end
+
+	local state = getState(player)
+
+	if state.character ~= character then
+		state.character = character
+		state.transformed = false
+		state.flying = false
+		state.cooldowns = {}
+		storeJoints(state, character)
+	elseif not state.joints.RightShoulder then
+		storeJoints(state, character)
+	end
+
+	if not canUse(state, action) then
+		return
+	end
+
+	if action == "Transform" then
+		if state.transformed then
+			removeVoidForm(player, state, false)
+			remote:FireClient(player, "Flying", false)
+			remote:FireClient(player, "Transformed", false)
+		elseif applyVoidForm(player, state) then
+			remote:FireClient(player, "Transformed", true)
+		end
+		return
+	end
+
+	if not state.transformed then
+		return
+	end
+
+	if action == "Blast" then
+		if typeof(target) ~= "Vector3" then
+			target = root.Position + root.CFrame.LookVector * 60
+		end
+
+		local offset = target - root.Position
+		if offset.Magnitude > 250 then
+			target = root.Position + offset.Unit * 250
+		end
+
+		voidBlast(player, state, target)
+	elseif action == "Dash" then
+		voidDash(player, state)
+	elseif action == "Nova" then
+		voidNova(player, state)
+	elseif action == "BlackHole" then
+		voidBlackHole(player, state)
+	elseif action == "Fly" then
+		state.flying = not state.flying
+
+		if state.flying then
+			tweenPose(state, POSES.Fly, nil)
+			burst(root.Position, Color3.fromRGB(150, 70, 255), 40)
+		else
+			returnPose(state)
+		end
+
+		remote:FireClient(player, "Flying", state.flying)
+	end
+end)
+
+local function setupCharacter(player, character)
+	local state = getState(player)
+	state.character = character
+	state.transformed = false
+	state.flying = false
+	state.cooldowns = {}
+	state.joints = {}
+	state.originalC0 = {}
+
+	task.spawn(function()
+		local humanoid = character:WaitForChild("Humanoid", 10)
+		character:WaitForChild("HumanoidRootPart", 10)
+
+		if not humanoid then
+			return
+		end
+
+		local torsoName = humanoid.RigType == Enum.HumanoidRigType.R15 and "UpperTorso" or "Torso"
+		local torso = character:WaitForChild(torsoName, 5)
+		if not torso then
+			return
+		end
+
+		if state.character ~= character then
+			return
+		end
+
+		storeJoints(state, character)
+
+		humanoid.Died:Connect(function()
+			removeVoidForm(player, state, true)
+			remote:FireClient(player, "Flying", false)
+			remote:FireClient(player, "Transformed", false)
+		end)
+	end)
+end
+
+local function setupPlayer(player)
+	player.CharacterAdded:Connect(function(character)
+		setupCharacter(player, character)
+	end)
+
+	if player.Character then
+		setupCharacter(player, player.Character)
+	end
+end
+
+Players.PlayerAdded:Connect(setupPlayer)
+
+for _, player in ipairs(Players:GetPlayers()) do
+	setupPlayer(player)
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	states[player] = nil
+end)
